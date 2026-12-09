@@ -100,7 +100,9 @@ tr:last-child td{border-bottom:0}
  <button id="t4" aria-pressed="false">เช็กราคา (ทุกรายการ)</button>
  <select id="sb" hidden aria-label="เรียงสาขา"><option value="hi">ยางปีเก่ามาก → น้อย</option><option value="lo">ยางปีเก่าน้อย → มาก</option><option value="pct">% ปีเก่าสูงสุด</option><option value="nm">เรียงตามชื่อสาขา</option></select>
  <button id="exp" type="button" class="locb" style="margin-left:auto" title="ส่งออกรายการทั้งหมดตามแท็บและตัวกรองที่เลือก เป็นไฟล์ Excel">⬇ Export Excel</button>
+ <button id="imp" type="button" class="locb" title="นำเข้าไฟล์ Excel รายงานสต็อกรวมทุกสาขา เพื่ออัปเดตสต็อกในหน้านี้">⬆ Import Excel สต็อก</button><input id="impf" type="file" accept=".xlsx,.xls" hidden><input id="impd" type="date" title="วันที่ของข้อมูล (ไม่ใส่ = ใช้วันที่จากชื่อไฟล์)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"><button id="rst" type="button" class="locb" hidden>↺ กลับไปข้อมูลตั้งต้น</button>
 </div>
+<div id="impst" class="note" style="margin:0 0 8px" hidden></div>
 <div class="bar" id="pmb"><label for="pm"><b>โปรโมชันในใบเสนอราคา</b></label><select id="pm" style="flex:1 1 280px"><option value="none">ไม่ใช้โปรโมชัน (ราคาเต็ม)</option><option value="old" selected>1. โปรโมชันยางปีเก่า (ตามปียาง)</option><option value="p31">2. โปรโมชัน 3 แถม 1 (ลด 25%)</option><option value="p22">3. โปรโมชัน 2 แถม 2 (ลด 50%)</option><option value="p31x">4. โปรโมชัน 3 แถม 1 ลดเพิ่ม 20% (รวมลด 40%)</option><option value="p31y">5. โปรโมชัน 3 แถม 1 ลดเพิ่ม 10% (รวมลด 32.5%)</option></select><span class="am" id="pml" style="flex-basis:100%">ยางปีเก่า (ปียาง 2025 ลงมา) ที่เข้าโปรปีเก่า จะใช้ราคาโปรปีเก่าเสมอ ไม่ว่าจะเลือกโปรอื่น</span><span class="am" id="pml2" style="flex-basis:100%">ยางปี 2026 ของยี่ห้อ Yokohama, Dunlop, Superstone, Deestone, Goodyear, Westlake และ Blackhawk มีโปร 3 แถม 1 ตลอด จึงคัดลอกใบเสนอราคาแบบราคาเต็มไม่ได้ ต้องเลือกโปรโมชัน (ปุ่มจะจางเมื่อยังไม่ได้เลือกโปร)</span></div>
 <div class="sum" id="sum"></div>
 <div class="tw" id="out"></div>
@@ -310,6 +312,62 @@ async function doExport(){
  setTimeout(()=>{b.textContent=old},2200);
 }
 $('exp').addEventListener('click',doExport);
+const IMPCOLS=['ชื่อสาขา','รหัสสินค้า','ชื่อสินค้า','ชื่อหมวดหมู่สินค้าย่อย','ปีผลิต','ปียาง','จำนวนคงคลัง'];
+const AMC={};B.forEach((b,i)=>{AMC[b.split(/\s+/)[0].toUpperCase()]=BA[i]});
+const TM=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const LSK='tireImportV1',iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function discOf(cat,yr){const y=+yr,b=y>=2021&&y<=2023?0:y===2024?1:y===2025?2:-1;if(b<0)return 0;
+ if(/cooper/i.test(cat)&&b===0)return 0;
+ if(/michelin|goodrich|bridgestone/i.test(cat))return [55,35,20][b];
+ if(/goodyear|cooper|yokohama|deestone|westlake/i.test(cat))return [70,55,35][b];return 0}
+const szS=/(\d{3})\s*\/\s*(\d{2,3})\s*Z?RF?\s*(\d{2})/i,szW=/(\d{3})\s*R\s*(\d{2})/i,szR=/R\s*(\d{2})/i;
+function szOf(s){let m=szS.exec(s||'');if(m)return [+m[1],+m[2],+m[3]];m=szW.exec(s||'');if(m)return [+m[1],null,+m[2]];m=szR.exec(s||'');if(m)return [null,null,+m[1]];return [null,null,null]}
+function importFromAoa(aoa,fileName){
+ let hdr=-1,ix=null;
+ for(let i=0;i<Math.min(aoa.length,30)&&hdr<0;i++){const r=aoa[i].map(v=>String(v).trim());if(r.includes('รหัสสินค้า')&&r.includes('จำนวนคงคลัง')){const m={};IMPCOLS.forEach(c=>m[c]=r.indexOf(c));if(Object.values(m).every(v=>v>=0)){hdr=i;ix=m}}}
+ if(hdr<0)return {err:'ไม่พบหัวตารางที่ต้องใช้ (ชื่อสาขา, รหัสสินค้า, ชื่อสินค้า, ชื่อหมวดหมู่สินค้าย่อย, ปีผลิต, ปียาง, จำนวนคงคลัง) ในไฟล์'};
+ const nB=[],bi=new Map(),nP=[],pi=new Map(),nC=CT.slice(),ci=new Map(nC.map((c,i)=>[c.trim(),i])),price=new Map(PL.map(p=>[p[0],p[5]])),nR=[];
+ let skipAM=0,skipZ=0,bad=0,seen=0;const skippedBr=new Set();
+ for(let i=hdr+1;i<aoa.length;i++){
+  const r=aoa[i],code=String(r[ix['รหัสสินค้า']]==null?'':r[ix['รหัสสินค้า']]).trim();if(!code)continue;seen++;
+  const bn=String(r[ix['ชื่อสาขา']]).trim(),bc=bn.split(/\s+/)[0].toUpperCase();
+  if(!(bc in AMC)){skipAM++;skippedBr.add(bn);continue}
+  const q=Number(r[ix['จำนวนคงคลัง']]);if(!Number.isFinite(q)){bad++;continue}
+  let made=String(r[ix['ปีผลิต']]).trim(),yr=String(r[ix['ปียาง']]).trim();if(made==='-')made='';if(yr==='-')yr='';
+  if(q===0||made==='9999'){skipZ++;continue}
+  const cat=String(r[ix['ชื่อหมวดหมู่สินค้าย่อย']]).trim(),nm=String(r[ix['ชื่อสินค้า']]);
+  let b=bi.get(bn);if(b===undefined){b=nB.length;bi.set(bn,b);nB.push(bn)}
+  let c=ci.get(cat);if(c===undefined){c=nC.length;ci.set(cat,c);nC.push(cat)}
+  let p=pi.get(code);if(p===undefined){p=nP.length;pi.set(code,p);const s=szOf(nm),pr=price.get(code);nP.push([code,nm,s[0],s[1],s[2],pr>0?pr:null,'',c])}
+  const pr=nP[p][5],d=discOf(cat,yr);
+  nR.push([b,p,made,yr,Math.round(q),d,pr>0&&d?Math.round(pr*(100-d))/100:0]);
+ }
+ if(!nR.length)return {err:'ไม่พบรายการสต็อกที่นำเข้าได้ในไฟล์'};
+ nR.sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+ let dk=$('impd').value;
+ if(!dk){const m=/(20\d{2})(\d{2})(\d{2})\d{6}/.exec(fileName||'');dk=m?m[1]+'-'+m[2]+'-'+m[3]:iso(new Date())}
+ const [yy,mm,dd]=dk.split('-').map(Number),label=dd+' '+TM[mm-1]+' '+(yy+543);
+ B=nB;P=nP;R=nR;CT=nC;BA=nB.map(n=>AMC[n.split(/\s+/)[0].toUpperCase()]);
+ return {n:nR.length,br:nB.length,qty:nR.reduce((a,x)=>a+(x[4]>0?x[4]:0),0),skipAM,skipZ,bad,skippedBr:[...skippedBr],key:dk,label,seen};
+}
+function afterImport(label){$('stamp').textContent=label+' (นำเข้าเอง)';$('rst').hidden=false;fillAm();fillBr();fillYr();fillBd();OPEN.clear();run()}
+async function doImport(file){
+ const st=$('impst');st.hidden=false;st.textContent='กำลังอ่านไฟล์…';
+ try{
+  if(typeof XLSX==='undefined'){st.textContent='ต้องมีอินเทอร์เน็ตเพื่อโหลดตัวอ่านไฟล์ Excel (SheetJS) แล้วลองอีกครั้ง';return}
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+  let res=null;
+  for(const sn of wb.SheetNames){res=importFromAoa(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''}),file.name);if(!res.err)break}
+  if(res.err){st.textContent=res.err;return}
+  try{localStorage.setItem(LSK,JSON.stringify({key:res.key,label:res.label,B,P,R,BA,CT}))}catch(e){}
+  afterImport(res.label);
+  st.textContent='นำเข้าสำเร็จ: ข้อมูลวันที่ '+res.label+' · '+fmt(res.n)+' รายการ · '+fmt(res.br)+' สาขา · สต็อกรวม '+fmt(res.qty)+' เส้น'+(res.skipAM?' · ข้าม '+fmt(res.skipAM)+' แถวของสาขาที่ไม่มี AM/แฟรนไชส์ ('+res.skippedBr.slice(0,4).map(s=>s.split(/\s+/)[0]).join(', ')+(res.skippedBr.length>4?' ฯลฯ':'')+')':'')+' · ข้ามคงคลัง 0/ปีผลิต 9999 '+fmt(res.skipZ)+' แถว · ข้อมูลที่นำเข้าเก็บไว้ในเบราว์เซอร์นี้เท่านั้น';
+ }catch(e){st.textContent='นำเข้าไม่สำเร็จ: '+(e&&e.message?e.message:e)}
+}
+function loadImp(){try{const s=JSON.parse(localStorage.getItem(LSK)||'null');if(s&&s.R&&s.key>=STAMP.slice(0,10)){B=s.B;P=s.P;R=s.R;BA=s.BA;CT=s.CT;afterImport(s.label)}}catch(e){}}
+$('imp').addEventListener('click',()=>$('impf').click());
+$('impf').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doImport(f)});
+$('rst').addEventListener('click',()=>{try{localStorage.removeItem(LSK)}catch(e){}location.reload()});
 const OPEN=new Set();
 function ykeys(rs){const ks=[...new Set(rs.flatMap(g=>Object.keys(g.y)))];const ord=k=>k==='≤2020'?0:k==='ไม่ระบุ'?9999:+k;return ks.sort((a,b)=>ord(a)-ord(b))}
 const MOB=()=>!!(window.matchMedia&&matchMedia('(max-width:700px)').matches);
@@ -350,6 +408,7 @@ $('loc').onclick=()=>{
  $('ost').textContent='กำลังหาตำแหน่ง…';
  navigator.geolocation.getCurrentPosition(p=>{$('or').value=p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5);run()},()=>{$('ost').textContent='อ่านตำแหน่งไม่ได้ (อาจไม่ได้อนุญาต) ให้วางพิกัดจาก Google Maps ในช่องสาขาต้นทางแทน'},{enableHighAccuracy:true,timeout:10000});
 };
+loadImp();
 run();
 </script>
 </body>
