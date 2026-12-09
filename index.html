@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ค้นหายางตามขนาด · สต็อกและโปรยางปีเก่า</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
 :root{--bg:#f2f5f8;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d8e0e8;--blue:#0b5fa5;--blue-t:#e3effa;--red:#c8281f;--red-t:#fdeceb;--ok:#177245;--hd:#0e3a5e;--hd-ink:#fff;--onb:#fff;
  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -98,6 +99,7 @@ tr:last-child td{border-bottom:0}
  <button id="t3" aria-pressed="false">สรุปรายสาขา (ปียาง/ยี่ห้อ)</button>
  <button id="t4" aria-pressed="false">เช็กราคา (ทุกรายการ)</button>
  <select id="sb" hidden aria-label="เรียงสาขา"><option value="hi">ยางปีเก่ามาก → น้อย</option><option value="lo">ยางปีเก่าน้อย → มาก</option><option value="pct">% ปีเก่าสูงสุด</option><option value="nm">เรียงตามชื่อสาขา</option></select>
+ <button id="exp" type="button" class="locb" style="margin-left:auto" title="ส่งออกรายการทั้งหมดตามแท็บและตัวกรองที่เลือก เป็นไฟล์ Excel">⬇ Export Excel</button>
 </div>
 <div class="bar" id="pmb"><label for="pm"><b>โปรโมชันในใบเสนอราคา</b></label><select id="pm" style="flex:1 1 280px"><option value="none">ไม่ใช้โปรโมชัน (ราคาเต็ม)</option><option value="old" selected>1. โปรโมชันยางปีเก่า (ตามปียาง)</option><option value="p31">2. โปรโมชัน 3 แถม 1 (ลด 25%)</option><option value="p22">3. โปรโมชัน 2 แถม 2 (ลด 50%)</option><option value="p31x">4. โปรโมชัน 3 แถม 1 ลดเพิ่ม 20% (รวมลด 40%)</option><option value="p31y">5. โปรโมชัน 3 แถม 1 ลดเพิ่ม 10% (รวมลด 32.5%)</option></select><span class="am" id="pml" style="flex-basis:100%">ยางปีเก่า (ปียาง 2025 ลงมา) ที่เข้าโปรปีเก่า จะใช้ราคาโปรปีเก่าเสมอ ไม่ว่าจะเลือกโปรอื่น</span><span class="am" id="pml2" style="flex-basis:100%">ยางปี 2026 ของยี่ห้อ Yokohama, Dunlop, Superstone, Deestone, Goodyear, Westlake และ Blackhawk มีโปร 3 แถม 1 ตลอด จึงคัดลอกใบเสนอราคาแบบราคาเต็มไม่ได้ ต้องเลือกโปรโมชัน (ปุ่มจะจางเมื่อยังไม่ได้เลือกโปร)</span></div>
 <div class="sum" id="sum"></div>
@@ -180,6 +182,7 @@ function draw(){
  } else rows=list;
  const nb=new Set(list.filter(x=>x[4]>0).map(x=>x[0])).size;
  $('sum').innerHTML=`<div>พบ<b>${fmt(rows.length)}</b>${view===3?'สาขา':'รายการ'}</div><div>สต็อกรวม<b>${fmt(tot)}</b>เส้น</div><div>จำนวนสาขาที่มียาง<b>${fmt(nb)}</b>สาขา</div>${view===3?`<div>ยางปีเก่า (ปี 2025 และเก่ากว่า)<b>${fmt(rows.reduce((a,g)=>a+g.o,0))}</b>เส้น</div>`:''}`;
+ ROWS=rows;
  if(view===4){const ns=rows.filter(r=>r.q>0).length;$('sum').innerHTML=`<div>พบ<b>${fmt(rows.length)}</b>รายการ</div><div>มีสต็อก<b>${fmt(ns)}</b>รายการ</div><div>ไม่มีสต็อก<b>${fmt(rows.length-ns)}</b>รายการ</div>`}
  if(!rows.length){$('out').innerHTML='<div class="empty">'+'ไม่พบยางตามเงื่อนไข ลองพิมพ์ขนาดให้สั้นลง หรือล้างตัวกรอง'+'</div>';$('more').hidden=true;return}
  const show=rows.slice(0,limit);
@@ -260,6 +263,53 @@ function copyTxt(t,b){
  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(done,fb);else fb();
 }
 $('out').addEventListener('click',e=>{const b=e.target.closest('.cpb');if(!b)return;e.stopPropagation();const t=view===4?quotePL(CPL[+b.dataset.i]):quote(CPL[+b.dataset.i]);if(t===null){const o=b.textContent;b.textContent='ต้องเลือกโปรโมชัน';setTimeout(()=>{b.textContent=o},2000);return}copyTxt(t,b)});
+let ROWS=[];
+const MON={'ม.ค.':'01','ก.พ.':'02','มี.ค.':'03','เม.ย.':'04','พ.ค.':'05','มิ.ย.':'06','ก.ค.':'07','ส.ค.':'08','ก.ย.':'09','ต.ค.':'10','พ.ย.':'11','ธ.ค.':'12'};
+function dateTag(){const l=$('stamp').textContent.trim(),m=l.match(/(\d+)\s+(\S+)\s+(\d{4})/);return m&&MON[m[2]]?String(m[1]).padStart(2,'0')+'-'+MON[m[2]]+'-'+String((+m[3])%100):l.replace(/\s+/g,'_')}
+function exportSheets(){
+ const info={name:'ข้อมูล',head:['รายการ','รายละเอียด'],rows:[['ข้อมูลสต็อกและราคา ณ วันที่',$('stamp').textContent.trim()],['หมายเหตุ','ไม่รวมสาขา H400, L224 และสาขาแฟรนไชส์ ไม่รวมรายการคงคลัง 0 และปีผลิต 9999'],['ตัวกรองที่ใช้','ขนาด: '+($('q').value||'-')+' | ค้นหา: '+($('nm').value||'-')+' | AM: '+($('am').value||'-')+' | สาขา: '+($('br').value||'-')+' | ปียาง: '+($('yr').value||'-')+' | ยี่ห้อ: '+($('bd').value===''?'-':(CT[+$('bd').value]||'-'))]]};
+ if(view===1){
+  const head=['สาขา','AM','รหัสสินค้า','ชื่อสินค้า','ยี่ห้อ (หมวดหมู่ย่อย)','ปีผลิต','ปียาง','คงคลัง','ราคาเต็ม/เส้น','โปรปีเก่า (%)','ราคาโปรปีเก่า/เส้น','ราคาเสนอ/เส้น (ตามโปรที่เลือก)'].concat(OC?['ระยะทาง (กม.)']:[]);
+  const rows=list.map(x=>{const p=P[x[1]],o=offer(p[5],lockOld(x)?'old':$('pm').value,x[5],x[6],x[3]);
+   return [B[x[0]],AM[BA[x[0]]]||'',String(p[0]).trim(),p[1],CT[p[7]]||'',x[2]||'',x[3]||'',x[4],p[5]>0?p[5]:'',x[5]||'',x[6]||'',o?o.per:(p[5]>0?p[5]:'')].concat(OC?[dist[x[0]]==null?'':Math.round(dist[x[0]]*10)/10]:[])});
+  return ['แยกตามสาขา',[{name:'สต็อกแยกตามสาขา',head,rows},info]];
+ }
+ if(view===2){
+  const head=['รหัสสินค้า','ชื่อสินค้า','ยี่ห้อ (หมวดหมู่ย่อย)','ปียาง','ราคาเต็ม/เส้น','โปรปีเก่า (%)','ราคาโปรปีเก่า/เส้น','จำนวนสาขาที่มี','คงคลังรวม'];
+  const rows=ROWS.map(g=>{const p=P[g.p];return [String(p[0]).trim(),p[1],CT[p[7]]||'',g.y||'',p[5]>0?p[5]:'',g.d||'',g.pp||'',g.n,g.q]});
+  return ['รวมทุกสาขา',[{name:'สต็อกรวมทุกสาขา',head,rows},info]];
+ }
+ if(view===3){
+  const YK=ykeys(ROWS);
+  const head=['สาขา','AM','สต็อกรวม','ยางปีเก่า (ปี 2025 ลงมา)','% ปีเก่า'].concat(YK);
+  const rows=ROWS.map(g=>[B[g.b],AM[BA[g.b]]||'',g.q,g.o,g.q?Math.round(g.o*1000/g.q)/10:0].concat(YK.map(k=>g.y[k]||0)));
+  const h2=['สาขา','ยี่ห้อ (หมวดหมู่ย่อย)'].concat(YK,['รวม']),r2_=[];
+  for(const g of ROWS)for(const [c,e] of [...g.br.entries()].sort((a,b)=>b[1].t-a[1].t))r2_.push([B[g.b],CT[c]||''].concat(YK.map(k=>e.y[k]||0),[e.t]));
+  return ['สรุปรายสาขา',[{name:'สรุปรายสาขา',head,rows},{name:'แยกยี่ห้อ ปียาง',head:h2,rows:r2_},info]];
+ }
+ const head=['รหัสสินค้า','ชื่อสินค้า','ยี่ห้อ (หมวดหมู่ย่อย)','ราคาเต็ม/เส้น','3 แถม 1 (ลด 25%) /เส้น','2 แถม 2 (ลด 50%) /เส้น','3 แถม 1 ลดเพิ่ม 20% /เส้น','3 แถม 1 ลดเพิ่ม 10% /เส้น','สต็อกรวมทุกสาขา'];
+ const rows=ROWS.map(o=>{const p=PL[o.i],k=m=>p[5]>0?r2(p[5]*m):'';return [p[0],p[1],CT[p[6]]||'',p[5]>0?p[5]:'',k(.75),k(.5),k(.6),k(.675),o.q]});
+ return ['เช็กราคา',[{name:'เช็กราคาทุกรายการ',head,rows},info]];
+}
+async function saveFile(name,data,ext){
+ let dl=null;try{dl=await window.claude?.use('downloads')}catch(e){}
+ if(dl){try{await dl.save({filename:name,data});return 'ok'}catch(e){return e&&e.code==='declined'?'declined':'err'}}
+ const blob=new Blob([data],{type:ext==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv;charset=utf-8'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);return 'ok';
+}
+async function doExport(){
+ const b=$('exp'),old='⬇ Export Excel';b.textContent='กำลังสร้างไฟล์…';
+ try{
+  const [tab_,S]=exportSheets(),fn='สต็อกยาง_'+tab_+'_'+dateTag();
+  let data,ext;
+  if(typeof XLSX!=='undefined'){const wb=XLSX.utils.book_new();for(const s of S){const ws=XLSX.utils.aoa_to_sheet([s.head].concat(s.rows));ws['!cols']=s.head.map((h,i)=>({wch:Math.min(52,Math.max(10,String(h).length+4))}));XLSX.utils.book_append_sheet(wb,ws,s.name.slice(0,31))}data=XLSX.write(wb,{bookType:'xlsx',type:'array'});ext='xlsx'}
+  else{const s=S[0];data='\ufeff'+[s.head].concat(s.rows).map(r=>r.map(v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"').join(',')).join('\n');ext='csv'}
+  const r=await saveFile(fn+'.'+ext,data,ext);
+  b.textContent=r==='ok'?'✓ ส่งออกแล้ว':r==='declined'?old:'ไม่สำเร็จ';
+ }catch(e){b.textContent='ไม่สำเร็จ'}
+ setTimeout(()=>{b.textContent=old},2200);
+}
+$('exp').addEventListener('click',doExport);
 const OPEN=new Set();
 function ykeys(rs){const ks=[...new Set(rs.flatMap(g=>Object.keys(g.y)))];const ord=k=>k==='≤2020'?0:k==='ไม่ระบุ'?9999:+k;return ks.sort((a,b)=>ord(a)-ord(b))}
 const MOB=()=>!!(window.matchMedia&&matchMedia('(max-width:700px)').matches);
