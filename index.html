@@ -28,7 +28,7 @@ header p{margin:0 0 16px;opacity:.8;font-size:.9rem}
 .chip.off{opacity:.45}
 main{padding-top:16px;padding-bottom:40px}
 .bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-.bar input[type=text],.bar input[type=search],.bar input[type=number],.bar select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-width:0;flex:1 1 200px}
+.bar input[type=text],.bar input[type=search],.bar input[type=number],.bar input[type=password],.bar select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-width:0;flex:1 1 200px}
 label.ck{display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
 .tabs{display:flex;gap:4px;margin:4px 0 10px;flex-wrap:wrap;align-items:center}
 .tabs select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);margin-left:8px}
@@ -103,6 +103,7 @@ tr:last-child td{border-bottom:0}
  <button id="imp" type="button" class="locb" title="นำเข้าไฟล์ Excel รายงานสต็อกรวมทุกสาขา เพื่ออัปเดตสต็อกในหน้านี้">⬆ Import Excel สต็อก</button><input id="impf" type="file" accept=".xlsx,.xls" hidden><input id="impd" type="date" title="วันที่ของข้อมูล (ไม่ใส่ = ใช้วันที่จากชื่อไฟล์)" style="font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"><button id="rst" type="button" class="locb" hidden>↺ กลับไปข้อมูลตั้งต้น</button>
 </div>
 <div id="impst" class="note" style="margin:0 0 8px" hidden></div>
+<div id="pwp" class="bar" hidden><label for="pwi"><b>ใส่รหัสผ่านเพื่อนำเข้าสต็อก</b></label><input id="pwi" type="password" autocomplete="off" placeholder="รหัสผ่าน" style="flex:0 1 200px"><button id="pwb" type="button" class="locb">ยืนยัน</button><button id="pwc" type="button" class="locb">ยกเลิก</button><span id="pwe" class="am" style="color:var(--red)"></span></div>
 <div class="bar" id="pmb"><label for="pm"><b>โปรโมชันในใบเสนอราคา</b></label><select id="pm" style="flex:1 1 280px"><option value="none">ไม่ใช้โปรโมชัน (ราคาเต็ม)</option><option value="old" selected>1. โปรโมชันยางปีเก่า (ตามปียาง)</option><option value="p31">2. โปรโมชัน 3 แถม 1 (ลด 25%)</option><option value="p22">3. โปรโมชัน 2 แถม 2 (ลด 50%)</option><option value="p31x">4. โปรโมชัน 3 แถม 1 ลดเพิ่ม 20% (รวมลด 40%)</option><option value="p31y">5. โปรโมชัน 3 แถม 1 ลดเพิ่ม 10% (รวมลด 32.5%)</option></select><span class="am" id="pml" style="flex-basis:100%">ยางปีเก่า (ปียาง 2025 ลงมา) ที่เข้าโปรปีเก่า จะใช้ราคาโปรปีเก่าเสมอ ไม่ว่าจะเลือกโปรอื่น</span><span class="am" id="pml2" style="flex-basis:100%">ยางปี 2026 ของยี่ห้อ Yokohama, Dunlop, Superstone, Deestone, Goodyear, Westlake และ Blackhawk มีโปร 3 แถม 1 ตลอด จึงคัดลอกใบเสนอราคาแบบราคาเต็มไม่ได้ ต้องเลือกโปรโมชัน (ปุ่มจะจางเมื่อยังไม่ได้เลือกโปร)</span></div>
 <div class="sum" id="sum"></div>
 <div class="tw" id="out"></div>
@@ -365,8 +366,29 @@ async function doImport(file){
  }catch(e){st.textContent='นำเข้าไม่สำเร็จ: '+(e&&e.message?e.message:e)}
 }
 function loadImp(){try{const s=JSON.parse(localStorage.getItem(LSK)||'null');if(s&&s.R&&s.key>=STAMP.slice(0,10)){B=s.B;P=s.P;R=s.R;BA=s.BA;CT=s.CT;afterImport(s.label)}}catch(e){}}
-$('imp').addEventListener('click',()=>$('impf').click());
-$('impf').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)doImport(f)});
+const PWS='5fed35b29c26',PWH='1c73a7d8f7cb505520fc94ebbad7534b539a3d851d3c0688c762eacbc902561a';let UNL=false;try{UNL=sessionStorage.getItem('impOK')==='1'}catch(e){}
+function sha256(str){
+ const K=[];for(let p=2;K.length<64;p++){let ok=true;for(let d=2;d*d<=p;d++)if(p%d===0){ok=false;break}if(ok)K.push(Math.floor((Math.cbrt(p)%1)*4294967296))}
+ const b=new TextEncoder().encode(str),l=b.length,n=((l+9+63)>>6)<<6,m=new Uint8Array(n);m.set(b);m[l]=128;
+ const dv=new DataView(m.buffer);dv.setUint32(n-4,(l*8)>>>0);dv.setUint32(n-8,Math.floor(l*8/4294967296));
+ let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+ const w=new Uint32Array(64),rr=(x,s)=>(x>>>s)|(x<<(32-s));
+ for(let o=0;o<n;o+=64){
+  for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+  for(let i=16;i<64;i++){const a=w[i-15],c=w[i-2];w[i]=(w[i-16]+(rr(a,7)^rr(a,18)^(a>>>3))+w[i-7]+(rr(c,17)^rr(c,19)^(c>>>10)))>>>0}
+  let [a,b2,c,d,e,f,g,hh]=h;
+  for(let i=0;i<64;i++){const t1=(hh+(rr(e,6)^rr(e,11)^rr(e,25))+((e&f)^(~e&g))+K[i]+w[i])>>>0,t2=((rr(a,2)^rr(a,13)^rr(a,22))+((a&b2)^(a&c)^(b2&c)))>>>0;hh=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b2;b2=a;a=(t1+t2)>>>0}
+  h=[h[0]+a,h[1]+b2,h[2]+c,h[3]+d,h[4]+e,h[5]+f,h[6]+g,h[7]+hh].map(x=>x>>>0);
+ }
+ return h.map(x=>x.toString(16).padStart(8,'0')).join('');
+}
+function openImp(){if(UNL){$('impf').click();return}$('pwp').hidden=false;$('pwe').textContent='';$('pwi').value='';if($('pwi').focus)$('pwi').focus()}
+function tryPw(){if(sha256(PWS+':'+$('pwi').value)===PWH){UNL=true;try{sessionStorage.setItem('impOK','1')}catch(e){}$('pwp').hidden=true;$('pwi').value='';$('impf').click()}else{$('pwe').textContent='รหัสผ่านไม่ถูกต้อง';$('pwi').value=''}}
+$('imp').addEventListener('click',openImp);
+$('pwb').addEventListener('click',tryPw);
+$('pwc').addEventListener('click',()=>{$('pwp').hidden=true;$('pwi').value=''});
+$('pwi').addEventListener('keydown',e=>{if(e.key==='Enter')tryPw()});
+$('impf').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f&&UNL)doImport(f)});
 $('rst').addEventListener('click',()=>{try{localStorage.removeItem(LSK)}catch(e){}location.reload()});
 const OPEN=new Set();
 function ykeys(rs){const ks=[...new Set(rs.flatMap(g=>Object.keys(g.y)))];const ord=k=>k==='≤2020'?0:k==='ไม่ระบุ'?9999:+k;return ks.sort((a,b)=>ord(a)-ord(b))}
