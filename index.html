@@ -360,13 +360,37 @@ async function doImport(file){
   let res=null;
   for(const sn of wb.SheetNames){res=importFromAoa(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''}),file.name);if(!res.err)break}
   if(res.err){st.textContent=res.err;return}
-  try{localStorage.setItem(LSK,JSON.stringify({key:res.key,label:res.label,B,P,R,BA,CT}))}catch(e){}
+  res.ts=Date.now();try{localStorage.setItem(LSK,JSON.stringify({key:res.key,label:res.label,ts:res.ts,B,P,R,BA,CT}))}catch(e){}
   afterImport(res.label);
-  st.textContent='นำเข้าสำเร็จ: ข้อมูลวันที่ '+res.label+' · '+fmt(res.n)+' รายการ · '+fmt(res.br)+' สาขา · สต็อกรวม '+fmt(res.qty)+' เส้น'+(res.skipAM?' · ข้าม '+fmt(res.skipAM)+' แถวของสาขาที่ไม่มี AM/แฟรนไชส์ ('+res.skippedBr.slice(0,4).map(s=>s.split(/\s+/)[0]).join(', ')+(res.skippedBr.length>4?' ฯลฯ':'')+')':'')+' · ข้ามคงคลัง 0/ปีผลิต 9999 '+fmt(res.skipZ)+' แถว · ข้อมูลที่นำเข้าเก็บไว้ในเบราว์เซอร์นี้เท่านั้น';
+  const base='นำเข้าสำเร็จ: ข้อมูลวันที่ '+res.label+' · '+fmt(res.n)+' รายการ · '+fmt(res.br)+' สาขา · สต็อกรวม '+fmt(res.qty)+' เส้น'+(res.skipAM?' · ข้าม '+fmt(res.skipAM)+' แถวของสาขาที่ไม่มี AM/แฟรนไชส์ ('+res.skippedBr.slice(0,4).map(s=>s.split(/\s+/)[0]).join(', ')+(res.skippedBr.length>4?' ฯลฯ':'')+')':'')+' · ข้ามคงคลัง 0/ปีผลิต 9999 '+fmt(res.skipZ)+' แถว';st.textContent=base+' · กำลังบันทึกข้อมูลส่วนกลาง…';st.textContent=base+' · '+await shareImport(res);
  }catch(e){st.textContent='นำเข้าไม่สำเร็จ: '+(e&&e.message?e.message:e)}
 }
+let CUR_TS=0;
+async function shareImport(res){
+ const pl={key:res.key,label:res.label,ts:res.ts,AM,B,P,R,BA,CT};
+ let dbErr=false;
+ try{
+  const r=await fetch('/api/stock',{method:'POST',headers:{'content-type':'application/json','x-import-password':encodeURIComponent(PWTXT)},body:JSON.stringify(pl)});
+  if(r.ok){CUR_TS=res.ts;return 'บันทึกขึ้นเซิร์ฟเวอร์แล้ว ทุกอุปกรณ์จะเห็นข้อมูลนี้ภายในไม่กี่วินาที'}
+  if(r.status===401)return 'รหัสผ่านฝั่งเซิร์ฟเวอร์ไม่ตรง (ตรวจค่า IMPORT_PASSWORD ใน Vercel) จึงบันทึกเฉพาะเครื่องนี้';
+  if(r.status===413)return 'ไฟล์ใหญ่เกินที่เซิร์ฟเวอร์รับได้ จึงบันทึกเฉพาะเครื่องนี้';
+  if(r.status===500)return 'เซิร์ฟเวอร์ตั้งค่าไม่ครบ (ตรวจ Blob store และ IMPORT_PASSWORD) จึงบันทึกเฉพาะเครื่องนี้';
+ }catch(e){}
+ return dbErr?'เขียนฐานข้อมูลไม่สำเร็จ (ต้องเป็นเจ้าของหน้าหรือผู้ร่วมแก้ไข) จึงบันทึกเฉพาะเครื่องนี้':'บันทึกเฉพาะเครื่องนี้ (หน้านี้ยังไม่ได้ตั้งค่าที่เก็บข้อมูลส่วนกลาง)';
+}
+async function pullShared(){
+ try{
+  const r=await fetch('/api/stock',{cache:'no-store'});if(!r.ok)return;
+  const s=await r.json();if(!s||!s.R||!s.B||!(s.key>=STAMP.slice(0,10)))return;
+  let L=null;try{L=JSON.parse(localStorage.getItem(LSK)||'null')}catch(e){}
+  if(L&&(L.ts||0)>(s.ts||0))return;
+  if(CUR_TS&&(s.ts||0)<=CUR_TS)return;
+  B=s.B;P=s.P;R=s.R;BA=s.BA;CT=s.CT;if(s.AM)AM=s.AM;CUR_TS=s.ts||1;
+  afterImport(s.label);$('stamp').textContent=s.label+' (ข้อมูลล่าสุดจากส่วนกลาง)';$('rst').hidden=true;
+ }catch(e){}
+}
 function loadImp(){try{const s=JSON.parse(localStorage.getItem(LSK)||'null');if(s&&s.R&&s.key>=STAMP.slice(0,10)){B=s.B;P=s.P;R=s.R;BA=s.BA;CT=s.CT;afterImport(s.label)}}catch(e){}}
-const PWS='5fed35b29c26',PWH='1c73a7d8f7cb505520fc94ebbad7534b539a3d851d3c0688c762eacbc902561a';let UNL=false;try{UNL=sessionStorage.getItem('impOK')==='1'}catch(e){}
+const PWS='5fed35b29c26',PWH='1c73a7d8f7cb505520fc94ebbad7534b539a3d851d3c0688c762eacbc902561a';let UNL=false,PWTXT='';
 function sha256(str){
  const K=[];for(let p=2;K.length<64;p++){let ok=true;for(let d=2;d*d<=p;d++)if(p%d===0){ok=false;break}if(ok)K.push(Math.floor((Math.cbrt(p)%1)*4294967296))}
  const b=new TextEncoder().encode(str),l=b.length,n=((l+9+63)>>6)<<6,m=new Uint8Array(n);m.set(b);m[l]=128;
@@ -383,7 +407,7 @@ function sha256(str){
  return h.map(x=>x.toString(16).padStart(8,'0')).join('');
 }
 function openImp(){if(UNL){$('impf').click();return}$('pwp').hidden=false;$('pwe').textContent='';$('pwi').value='';if($('pwi').focus)$('pwi').focus()}
-function tryPw(){if(sha256(PWS+':'+$('pwi').value)===PWH){UNL=true;try{sessionStorage.setItem('impOK','1')}catch(e){}$('pwp').hidden=true;$('pwi').value='';$('impf').click()}else{$('pwe').textContent='รหัสผ่านไม่ถูกต้อง';$('pwi').value=''}}
+function tryPw(){if(sha256(PWS+':'+$('pwi').value)===PWH){UNL=true;PWTXT=$('pwi').value;$('pwp').hidden=true;$('pwi').value='';$('impf').click()}else{$('pwe').textContent='รหัสผ่านไม่ถูกต้อง';$('pwi').value=''}}
 $('imp').addEventListener('click',openImp);
 $('pwb').addEventListener('click',tryPw);
 $('pwc').addEventListener('click',()=>{$('pwp').hidden=true;$('pwi').value=''});
@@ -432,6 +456,8 @@ $('loc').onclick=()=>{
 };
 loadImp();
 run();
+pullShared();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullShared()});
 </script>
 </body>
 </html>
